@@ -1,0 +1,24 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+.pytest_cache/
+.mypy_cache/
+
+# Virtual environments
+.venv
+.env
+
+# Files
+images
+*.jpg
+*.jpeg
+*.png
+
+#Extra
+.idea/
+.vscode/
+*.ipynb

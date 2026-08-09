@@ -1,0 +1,36 @@
+[project]
+name = "ocr-test2"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi[standard]==0.141.1",
+    "ipykernel==7.3.0",
+    "jupyter==1.1.1",
+    "matplotlib==3.11.1",
+    "numpy==2.3.5",
+    "paddleocr==3.7.0",
+    "paddlepaddle-gpu==3.3.1",
+    "pydantic==2.13.4",
+    "pydantic-settings==2.15.0",
+]
+
+[tool.uv.sources]
+paddlepaddle-gpu = { index = "paddlepaddle" }
+
+[[tool.uv.index]]
+name = "paddlepaddle"
+url = "https://www.paddlepaddle.org.cn/packages/stable/cu130/"
+explicit = true
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    "requests",
+]
+
+[tool.pytest.ini_options]
+pythonpath = [
+    "."
+]
