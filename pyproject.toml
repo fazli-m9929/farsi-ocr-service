@@ -1,7 +1,7 @@
 [project]
-name = "ocr-test2"
+name = "farsi-ocr-service"
 version = "0.1.0"
-description = "Add your description here"
+description = "An OCR Serviec for Persian (Farsi/Arabic) and documents using Paddleocr, with text detection, recognition, orientation, and API support."
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
