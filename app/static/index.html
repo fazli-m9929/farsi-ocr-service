@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>سرویس OCR فارسی</title>
+<link rel="icon" type="image/svg+xml" sizes="any" href="/static/favicon.svg">
+<link rel="stylesheet" href="/static/style.css">
+<header><strong><b>⌗</b> سرویس OCR</strong><button id="theme">تغییر پوسته</button></header>
+<main><section><div class="bar"><h1 id="filename">تصویر سند</h1><small role="status" id="status">آمادهٔ دریافت تصویر</small></div>
+<div class="stage"><svg id="viewer" xmlns="http://www.w3.org/2000/svg" aria-label="پیش‌نمایش تصویر"><g id="document"><image id="photo"/><g id="regions"></g></g></svg><span id="empty">پیش‌نمایش تصویر</span></div>
+<div class="bar"><button id="visibility" aria-pressed="true">محدوده‌های متن</button><div dir="ltr"><button id="minus" aria-label="کوچک‌نمایی">−</button> <output id="scale">100%</output> <button id="plus" aria-label="بزرگ‌نمایی">+</button></div><button id="rotate" disabled>چرخش ۹۰° ↻</button><button id="fit">اندازهٔ صفحه</button></div></section>
+<section class="results"><h2>متن استخراج‌شده</h2><p id="count">پس از پردازش، متن اینجا نمایش داده می‌شود.</p><div id="rows"></div><footer><button id="copy" class="primary">کپی همه</button><button id="txt">دریافت TXT</button><button id="json">دریافت JSON</button></footer></section>
+<label id="drop"><input id="file" type="file" accept="image/*"><b>⇧</b><strong>انتخاب و بارگذاری تصویر</strong><span>تصویر را اینجا بکشید یا برای انتخاب کلیک کنید</span></label></main><script src="/static/ui.js" defer></script></html>

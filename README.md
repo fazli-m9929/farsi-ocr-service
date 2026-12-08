@@ -52,7 +52,7 @@ documents, where common OCR challenges include:
 - Perspective correction for rotated text regions
 - Document orientation handling
 - REST API interface
-- Confidence scores for recognized text
+- Editable OCR results and interactive polygon overlays in a Persian RTL interface
 
 ## Technologies
 
@@ -155,9 +155,10 @@ Example response:
     │   ├── worker.py
     │   ├── models.py
     │   ├── config.py
-    │   └── utils.py
+    │   ├── utils.py
+    │   └── static/
     |
-    ├── tests/
+    ├── main.py
     |
     ├── pyproject.toml
     └── README.md
@@ -190,3 +191,20 @@ domain-specific Persian datasets.
 ## License
 
 MIT License
+
+## Persian web interface
+
+Start the service with `uv run python main.py` and open <http://localhost:8000/>.
+Drop an image onto the upload area or choose a file to run OCR. Select a region
+to edit its text, drag the image background to pan, and use the zoom or fit
+controls to adjust the preview. TXT follows the displayed reading order.
+JSON preserves the API ordering and geometry and includes your text edits.
+
+The preview applies document orientation before drawing polygons. Use the
+90-degree rotation button to turn the image and overlays together. You can
+toggle overlays and switch themes. The browser remembers your theme choice.
+FastAPI serves the interface and its bundled Vazirmatn font from `app/static/`.
+The font includes its [SIL Open Font License](app/static/fonts/OFL.txt).
+
+Interactive API documentation is available at <http://localhost:8000/docs>.
+Use `GET /api/v1/health` to check service and worker status.

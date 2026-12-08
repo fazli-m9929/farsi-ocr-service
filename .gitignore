@@ -11,6 +11,9 @@ wheels/
 # Virtual environments
 .venv
 .env
+.codex
+.agents
+.aws
 
 # Files
 images
@@ -22,3 +25,4 @@ images
 .idea/
 .vscode/
 *.ipynb
+uv.lock
