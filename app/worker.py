@@ -45,6 +45,7 @@ class OCRWorker:
             enable_mkldnn=False,
         )
         
+        self._orientation_lock = threading.Lock()
         self.ori = TextLineOrientationClassification(
             model_name=settings.ORIENTATION_MODEL,
             device=settings.DEVICE,
@@ -114,22 +115,13 @@ class OCRWorker:
             finally:
                 self._queue.task_done()
     
-    def _get_document_orientation(
-        self,
-        image: np.ndarray,
-    ) -> str:
-        result = self.ori.predict(
-            image
-        )
-        
-        orientation = result[0][
-            "label_names"
-        ][0]
-        
-        return str(
-            orientation
-        )
-    
+    def correct_document_orientation(self, image: np.ndarray) -> tuple[np.ndarray, str]:
+        # A Ketab request and this worker's Paddle job may share this predictor.
+        with self._orientation_lock:
+            result = self.ori.predict(image)
+            orientation = str(result[0]["label_names"][0])
+        return rotate_image(image, orientation), orientation
+
     def _detect(
         self,
         image: np.ndarray,
@@ -279,19 +271,8 @@ class OCRWorker:
             image_bytes
         )
         
-        # Whole document orientation
-        document_orientation = (
-            self._get_document_orientation(
-                image
-            )
-        )
-        
-        # Rotate whole image
-        image = rotate_image(
-            image,
-            document_orientation,
-        )
-        
+        image, document_orientation = self.correct_document_orientation(image)
+
         # Detect text polygons
         polys = self._detect(
             image
@@ -360,6 +341,12 @@ class OCRPool:
         return cls._instance
     
     def _initialize(self):
+        if settings.DEVICE.startswith("gpu"):
+            import paddle
+
+            index = int(settings.DEVICE.partition(":")[2] or 0)
+            if not paddle.is_compiled_with_cuda() or paddle.device.cuda.device_count() <= index:
+                raise RuntimeError(f"{settings.DEVICE} requires a CUDA build of Paddle and a visible GPU")
         self.workers = [
             OCRWorker(
                 worker_idx=i
@@ -393,6 +380,9 @@ class OCRPool:
         
         return worker
     
+    def correct_document_orientation(self, image: np.ndarray) -> tuple[np.ndarray, str]:
+        return self._next_worker().correct_document_orientation(image)
+
     def submit(
         self,
         image_bytes: bytes,

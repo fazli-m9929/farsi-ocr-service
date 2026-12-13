@@ -109,8 +109,11 @@ function exportsEnabled(enabled) {
   for (const id of ['copy','txt','json']) $(id).disabled = !enabled;
 }
 exportsEnabled(false);
+let currentFile;
+$('engine').onchange = () => upload(currentFile);
 async function upload(file) {
   if (!file) return;
+  currentFile = file;
   request?.abort();
   turns = 0; $('rotate').disabled = true;
   const controller = new AbortController(); request = controller;
@@ -125,7 +128,8 @@ async function upload(file) {
     await img.decode(); if (controller.signal.aborted) return;
     orient(img.naturalWidth,img.naturalHeight,'0');
     const body = new FormData(); body.append('file',file);
-    const response = await fetch('/api/v1/ocr',{method:'POST',body,signal:controller.signal});
+    body.append('model', $('engine').elements.model.value);
+    const response = await fetch('../api/v1/ocr',{method:'POST',body,signal:controller.signal});
     if (!response.ok) throw Error(response.status === 503 ? 'سرویس مشغول است؛ دوباره تلاش کنید' : 'خطا در پردازش تصویر ('+response.status+')');
     const payload = await response.json(); if (controller.signal.aborted) return;
     orient(img.naturalWidth,img.naturalHeight,payload.orientation);

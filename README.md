@@ -194,7 +194,7 @@ MIT License
 
 ## Persian web interface
 
-Start the service with `uv run python main.py` and open <http://localhost:8000/>.
+Start the service with `uv run python main.py` and open <http://localhost:8000/ui/>.
 Drop an image onto the upload area or choose a file to run OCR. Select a region
 to edit its text, drag the image background to pan, and use the zoom or fit
 controls to adjust the preview. TXT follows the displayed reading order.
@@ -208,3 +208,27 @@ The font includes its [SIL Open Font License](app/static/fonts/OFL.txt).
 
 Interactive API documentation is available at <http://localhost:8000/docs>.
 Use `GET /api/v1/health` to check service and worker status.
+
+### Select the OCR engine
+
+In the UI, switch between پیش‌فرض (Paddle) and کتاب (Ketab) to process the current image.
+For API requests, send the multipart fields `file` and `model` to `POST /ocr`
+or `POST /api/v1/ocr`. Omitting `model` selects Paddle. Both engines return the
+same schema. Both engines apply Paddle document orientation correction before line detection.
+Ketab returns rectangular line polygons in the corrected image coordinates.
+
+```bash
+curl -F 'file=@sample.png' -F 'model=paddle' http://localhost:8000/ocr
+curl -F 'file=@sample.png' -F 'model=ketab' http://localhost:8000/ocr
+```
+
+### CPU and NVIDIA GPU
+
+Set `DEVICE=cpu`, `DEVICE=gpu` (first GPU), or `DEVICE=gpu:1` (second GPU) in
+`.env`, then restart the service. This setting applies to both engines.
+The default installation uses CPU runtimes. For a GPU deployment, prepare an
+environment with compatible NVIDIA drivers, CUDA and cuDNN, replacing
+`paddlepaddle` with `paddlepaddle-gpu` and `onnxruntime` with
+`onnxruntime-gpu`. Start that environment with its Python executable so
+synchronization with the CPU dependency set does not reinstall the CPU wheels.
+Ketab checks CUDA provider activation for both the detector and reader.

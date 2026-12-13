@@ -8,6 +8,7 @@ dependencies = [
     "fastapi[standard]==0.141.1",
     "ipykernel==7.3.0",
     "jupyter==1.1.1",
+    "ketab-ocr>=1.8.1",
     "matplotlib==3.11.1",
     "numpy==2.3.5",
     "paddleocr==3.7.0",

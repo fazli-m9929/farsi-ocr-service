@@ -4,6 +4,7 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from .routes import router
+from .ketab import router as ketab_router
 
 app = FastAPI(
     title="OCR API",
@@ -13,6 +14,8 @@ app = FastAPI(
 app.include_router(
     router
 )
+
+app.include_router(ketab_router)
 
 static_dir = Path(__file__).with_name("static")
 app.mount("/static", StaticFiles(directory=static_dir), name="static")

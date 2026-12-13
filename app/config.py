@@ -1,3 +1,6 @@
+from typing import Annotated
+
+from pydantic import Field
 from pydantic_settings import BaseSettings
 
 class Settings(BaseSettings):
@@ -5,7 +8,7 @@ class Settings(BaseSettings):
     REQUIRE_AUTH: bool = False
     AUTH_TOKEN: str = "dummy"
     
-    DEVICE: str = "gpu"
+    DEVICE: Annotated[str, Field(pattern=r"^(cpu|gpu(:[0-9]+)?)$")] = "cpu"
     
     THREAD_NUM: int = 2
     MAX_QUEUE_SIZE: int = 32

@@ -1,12 +1,15 @@
 import asyncio
+from typing import Literal
 
 from fastapi import (
     APIRouter,
     File,
+    Form,
     HTTPException,
     UploadFile,
 )
 
+from .ketab import ketab_ocr
 from .models import OCRResponse
 from .worker import (
     OCRPool,
@@ -27,6 +30,7 @@ async def health():
         **pool.status(),
     }
 
+@router.post("/ocr", response_model=OCRResponse)
 @router.post(
     "/api/v1/ocr",
     response_model=OCRResponse,
@@ -34,7 +38,11 @@ async def health():
 )
 async def ocr(
     file: UploadFile = File(...),
+    model: Literal["paddle", "ketab"] = Form("paddle"),
 ):
+    if model == "ketab":
+        return await asyncio.to_thread(ketab_ocr, file)
+
     if not file.content_type:
         raise HTTPException(
             status_code=400,
