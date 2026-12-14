@@ -10,7 +10,7 @@ from fastapi import (
 )
 
 from .ketab import ketab_ocr
-from .models import OCRResponse
+from .models import DocumentOrientation, OCRResponse
 from .worker import (
     OCRPool,
     OCRQueueFull,
@@ -38,10 +38,11 @@ async def health():
 )
 async def ocr(
     file: UploadFile = File(...),
+    orientation: DocumentOrientation = Form("auto"),
     model: Literal["paddle", "ketab"] = Form("paddle"),
 ):
     if model == "ketab":
-        return await asyncio.to_thread(ketab_ocr, file)
+        return await asyncio.to_thread(ketab_ocr, file, orientation)
 
     if not file.content_type:
         raise HTTPException(
@@ -67,7 +68,7 @@ async def ocr(
     
     try:
         future = pool.submit(
-            image_bytes
+            image_bytes, orientation
         )
     
     except OCRQueueFull as exc:

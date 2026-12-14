@@ -13,6 +13,7 @@ from paddleocr import (
 )
 
 from .config import settings
+from .models import DocumentOrientation
 from .utils import (
     crop_poly,
     decode_image,
@@ -28,9 +29,11 @@ class _OCRJob:
         self,
         image_bytes: bytes,
         future: Future,
+        orientation: DocumentOrientation = "auto",
     ):
         self.image_bytes = image_bytes
         self.future = future
+        self.orientation = orientation
 
 class OCRWorker:
     def __init__(
@@ -74,12 +77,14 @@ class OCRWorker:
     def submit(
         self,
         image_bytes: bytes,
+        orientation: DocumentOrientation = "auto",
     ) -> Future:
         future = Future()
         
         job = _OCRJob(
             image_bytes=image_bytes,
             future=future,
+            orientation=orientation,
         )
         
         try:
@@ -101,7 +106,7 @@ class OCRWorker:
             
             try:
                 result = self._compute_ocr(
-                    job.image_bytes
+                    job.image_bytes, job.orientation
                 )
                 
                 job.future.set_result(
@@ -262,20 +267,24 @@ class OCRWorker:
         
         return output
     
-    def prepare_regions(self, image: np.ndarray) -> tuple[list[dict], str]:
-        corrected, orientation = self.correct_document_orientation(image)
+    def prepare_regions(self, image: np.ndarray, orientation: DocumentOrientation = "auto") -> tuple[list[dict], str]:
+        if orientation == "auto":
+            corrected, orientation = self.correct_document_orientation(image)
+        else:
+            corrected = rotate_image(image, orientation)
         return self._make_crops(corrected, self._detect(corrected)), orientation
 
     def _compute_ocr(
         self,
         image_bytes: bytes,
+        orientation: DocumentOrientation = "auto",
     ) -> dict:
         # Decode uploaded image
         image = decode_image(
             image_bytes
         )
         
-        crop_items, document_orientation = self.prepare_regions(image)
+        crop_items, document_orientation = self.prepare_regions(image, orientation)
         crops = [
             item["crop"]
             for item in crop_items
@@ -373,17 +382,18 @@ class OCRPool:
         
         return worker
     
-    def prepare_regions(self, image: np.ndarray) -> tuple[list[dict], str]:
-        return self._next_worker().prepare_regions(image)
+    def prepare_regions(self, image: np.ndarray, orientation: DocumentOrientation = "auto") -> tuple[list[dict], str]:
+        return self._next_worker().prepare_regions(image, orientation)
 
     def submit(
         self,
         image_bytes: bytes,
+        orientation: DocumentOrientation = "auto",
     ) -> Future:
         worker = self._next_worker()
         
         return worker.submit(
-            image_bytes
+            image_bytes, orientation
         )
     
     def status(self) -> dict:

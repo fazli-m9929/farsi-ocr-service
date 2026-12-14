@@ -17,3 +17,6 @@ header{flex-wrap:wrap;gap:10px}
 .engine-options span{padding:4px 12px;color:var(--muted);border-radius:7px}
 .engine-options input:checked+span{background:var(--card);color:var(--accent);font-weight:bold}
 .engine-options input:focus-visible+span{outline:2px solid var(--accent)}
+
+#rotate{display:flex;gap:4px;border:0;margin:0;padding:0}
+#rotate button{padding-inline:8px}

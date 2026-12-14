@@ -82,40 +82,35 @@ function render(data) {
     polygon.onclick = () => { input.focus(); input.scrollIntoView({block:'nearest'}); };
   }
 }
-let turns = 0, correctedWidth = 1, correctedHeight = 1;
-function rotatePreview() {
-  const w = correctedWidth, h = correctedHeight;
-  const transforms = ['', `translate(${h} 0) rotate(90)`,
-    `translate(${w} ${h}) rotate(180)`, `translate(0 ${w}) rotate(270)`];
-  $('document').setAttribute('transform', transforms[turns]);
-  width = turns % 2 ? h : w;
-  height = turns % 2 ? w : h;
-  fit();
-}
-$('rotate').onclick = () => {
-  turns = (turns + 1) % 4;
-  rotatePreview();
+let displayedAngle = '0';
+let requestedAngle = 'auto';
+$('rotate').onclick = event => {
+  const button = event.target.closest('button[data-clockwise]');
+  if (!button) return;
+  requestedAngle = String((Number(displayedAngle) - Number(button.dataset.clockwise) + 360) % 360);
+  upload(currentFile, requestedAngle);
 };
 function orient(w,h,angle) {
   const swap = ['90','270'].includes(angle);
-  correctedWidth = swap ? h : w; correctedHeight = swap ? w : h;
+  displayedAngle = angle;
+  width = swap ? h : w; height = swap ? w : h;
   const transforms = {'90':'translate(0 '+w+') rotate(-90)','270':'translate('+h+' 0) rotate(90)','180':'translate('+w+' '+h+') rotate(180)'};
   const image = $('photo');
   image.setAttribute('width',w); image.setAttribute('height',h);
   image.setAttribute('transform',transforms[angle] || '');
-  image.setAttribute('href',url); $('empty').hidden = true; $('rotate').disabled = false; rotatePreview();
+  image.setAttribute('href',url); $('empty').hidden = true; $('rotate').disabled = false; fit();
 }
 function exportsEnabled(enabled) {
   for (const id of ['copy','txt','json']) $(id).disabled = !enabled;
 }
 exportsEnabled(false);
 let currentFile;
-$('engine').onchange = () => upload(currentFile);
-async function upload(file) {
+$('engine').onchange = () => upload(currentFile, requestedAngle);
+async function upload(file, angle = 'auto') {
   if (!file) return;
   currentFile = file;
   request?.abort();
-  turns = 0; $('rotate').disabled = true;
+  requestedAngle = angle; $('rotate').disabled = true;
   const controller = new AbortController(); request = controller;
   $('photo').removeAttribute('href'); $('empty').hidden = false;
   if (url) URL.revokeObjectURL(url);
@@ -126,8 +121,9 @@ async function upload(file) {
   const img = new Image(); img.src = url;
   try {
     await img.decode(); if (controller.signal.aborted) return;
-    orient(img.naturalWidth,img.naturalHeight,'0');
+    orient(img.naturalWidth,img.naturalHeight,angle === 'auto' ? '0' : angle);
     const body = new FormData(); body.append('file',file);
+    body.append('orientation', angle);
     body.append('model', $('engine').elements.model.value);
     const response = await fetch('../api/v1/ocr',{method:'POST',body,signal:controller.signal});
     if (!response.ok) throw Error(response.status === 503 ? 'سرویس مشغول است؛ دوباره تلاش کنید' : 'خطا در پردازش تصویر ('+response.status+')');

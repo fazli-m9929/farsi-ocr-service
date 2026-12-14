@@ -241,3 +241,5 @@ your source snapshot uses symbolic links. Restart the service. With this
 setting Ketab opens the reader file directly and skips Hugging Face lookups.
 Paddle still needs its configured detection, orientation and recognition
 model directories in the service user's PaddleX cache.
+
+The optional multipart field `orientation` defaults to `auto` for both readers. Use `0` to skip document rotation or `90`, `180`, or `270` to apply that many degrees counterclockwise to the uploaded image before detection. Rotating the preview reruns OCR with the selected angle.

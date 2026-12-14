@@ -5,11 +5,12 @@ import logging
 
 import cv2
 import onnxruntime as ort
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from typing import Annotated
+from fastapi import APIRouter, Form, File, HTTPException, UploadFile
 from ketab_ocr import KetabOCR
 
 from .config import settings
-from .models import OCRDatum, OCRResponse
+from .models import DocumentOrientation, OCRDatum, OCRResponse
 from .utils import decode_image
 from .worker import OCRPool
 
@@ -38,7 +39,7 @@ def load_reader():
 
 
 @router.post("/api/v1/ocr/ketab", response_model=OCRResponse)
-def ketab_ocr(file: UploadFile = File(...)):
+def ketab_ocr(file: UploadFile = File(...), orientation: Annotated[DocumentOrientation, Form()] = "auto"):
     if not (file.content_type or "").startswith("image/"):
         raise HTTPException(400, "Uploaded file must be an image")
     payload = file.file.read()
@@ -49,7 +50,7 @@ def ketab_ocr(file: UploadFile = File(...)):
     except (ValueError, cv2.error) as exc:
         raise HTTPException(400, "Unable to decode image") from exc
 
-    regions, orientation = OCRPool().prepare_regions(image)
+    regions, orientation = OCRPool().prepare_regions(image, orientation)
     if not regions:
         return OCRResponse(orientation=orientation, data=[])
 
