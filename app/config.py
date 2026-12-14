@@ -1,3 +1,4 @@
+from pathlib import Path
 from typing import Annotated
 
 from pydantic import Field
@@ -10,6 +11,8 @@ class Settings(BaseSettings):
     
     DEVICE: Annotated[str, Field(pattern=r"^(cpu|gpu(:[0-9]+)?)$")] = "cpu"
     
+    KETAB_MODEL_DIR: Path | None = None
+
     THREAD_NUM: int = 2
     MAX_QUEUE_SIZE: int = 32
     

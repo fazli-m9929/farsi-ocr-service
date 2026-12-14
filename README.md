@@ -215,7 +215,7 @@ In the UI, switch between پیش‌فرض (Paddle) and کتاب (Ketab) to proce
 For API requests, send the multipart fields `file` and `model` to `POST /ocr`
 or `POST /api/v1/ocr`. Omitting `model` selects Paddle. Both engines return the
 same schema. Both engines apply Paddle document orientation correction before line detection.
-Ketab returns rectangular line polygons in the corrected image coordinates.
+Both readers use the same Paddle quadrilaterals and perspective-corrected crops. Ketab reads each rectified crop once.
 
 ```bash
 curl -F 'file=@sample.png' -F 'model=paddle' http://localhost:8000/ocr
@@ -231,4 +231,13 @@ environment with compatible NVIDIA drivers, CUDA and cuDNN, replacing
 `paddlepaddle` with `paddlepaddle-gpu` and `onnxruntime` with
 `onnxruntime-gpu`. Start that environment with its Python executable so
 synchronization with the CPU dependency set does not reinstall the CPU wheels.
-Ketab checks CUDA provider activation for both the detector and reader.
+Ketab checks CUDA provider activation for its reader.
+
+### Load Ketab offline
+
+Set `KETAB_MODEL_DIR` in the service's .env to an absolute directory containing
+`models/v10.onnx`. Copy the actual file contents if
+your source snapshot uses symbolic links. Restart the service. With this
+setting Ketab opens the reader file directly and skips Hugging Face lookups.
+Paddle still needs its configured detection, orientation and recognition
+model directories in the service user's PaddleX cache.

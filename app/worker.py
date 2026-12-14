@@ -39,6 +39,7 @@ class OCRWorker:
     ):
         self.worker_idx = worker_idx
         
+        self._detection_lock = threading.Lock()
         self.det = TextDetection(
             model_name=settings.DET_MODEL,
             device=settings.DEVICE,
@@ -126,10 +127,9 @@ class OCRWorker:
         self,
         image: np.ndarray,
     ):
-        result = self.det.predict(
-            image
-        )
-        
+        with self._detection_lock:
+            result = self.det.predict(image)
+
         polys = result[0][
             "dt_polys"
         ]
@@ -262,6 +262,10 @@ class OCRWorker:
         
         return output
     
+    def prepare_regions(self, image: np.ndarray) -> tuple[list[dict], str]:
+        corrected, orientation = self.correct_document_orientation(image)
+        return self._make_crops(corrected, self._detect(corrected)), orientation
+
     def _compute_ocr(
         self,
         image_bytes: bytes,
@@ -271,18 +275,7 @@ class OCRWorker:
             image_bytes
         )
         
-        image, document_orientation = self.correct_document_orientation(image)
-
-        # Detect text polygons
-        polys = self._detect(
-            image
-        )
-        
-        # Perspective crop each polygon
-        crop_items = self._make_crops(
-            image,
-            polys,
-        )
+        crop_items, document_orientation = self.prepare_regions(image)
         crops = [
             item["crop"]
             for item in crop_items
@@ -380,8 +373,8 @@ class OCRPool:
         
         return worker
     
-    def correct_document_orientation(self, image: np.ndarray) -> tuple[np.ndarray, str]:
-        return self._next_worker().correct_document_orientation(image)
+    def prepare_regions(self, image: np.ndarray) -> tuple[list[dict], str]:
+        return self._next_worker().prepare_regions(image)
 
     def submit(
         self,
