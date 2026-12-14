@@ -20,3 +20,7 @@ header{flex-wrap:wrap;gap:10px}
 
 #rotate{display:flex;gap:4px;border:0;margin:0;padding:0}
 #rotate button{padding-inline:8px}
+
+#auto-rotate::before{content:"✓";display:inline-block;margin-inline-end:5px;visibility:hidden}
+#auto-rotate[aria-pressed="true"]{color:var(--accent);border-color:var(--accent);background:var(--soft)}
+#auto-rotate[aria-pressed="true"]::before{visibility:visible}

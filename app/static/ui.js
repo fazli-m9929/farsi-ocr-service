@@ -84,9 +84,17 @@ function render(data) {
 }
 let displayedAngle = '0';
 let requestedAngle = 'auto';
+const autoRotate = $('auto-rotate');
+const autoRotateEnabled = () => autoRotate.getAttribute('aria-pressed') === 'true';
+autoRotate.onclick = () => {
+  autoRotate.setAttribute('aria-pressed', String(!autoRotateEnabled()));
+  requestedAngle = autoRotateEnabled() ? 'auto' : '0';
+  upload(currentFile, requestedAngle);
+};
 $('rotate').onclick = event => {
   const button = event.target.closest('button[data-clockwise]');
   if (!button) return;
+  autoRotate.setAttribute('aria-pressed', 'false');
   requestedAngle = String((Number(displayedAngle) - Number(button.dataset.clockwise) + 360) % 360);
   upload(currentFile, requestedAngle);
 };
@@ -106,7 +114,7 @@ function exportsEnabled(enabled) {
 exportsEnabled(false);
 let currentFile;
 $('engine').onchange = () => upload(currentFile, requestedAngle);
-async function upload(file, angle = 'auto') {
+async function upload(file, angle = autoRotateEnabled() ? 'auto' : '0') {
   if (!file) return;
   currentFile = file;
   request?.abort();
