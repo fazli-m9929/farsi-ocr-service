@@ -78,9 +78,12 @@ async function previewPage(file, result) {
   preview.hidden = false;
   document.getElementById('preview-name').textContent = file.name;
   const source = new Image();
-  source.src = url;
   try {
-    await source.decode();
+    await new Promise((resolve, reject) => {
+      source.onload = resolve;
+      source.onerror = reject;
+      source.src = url;
+    });
   } catch {
     if (previewUrl === url) feedback.textContent = 'مرورگر نتوانست تصویر را نمایش دهد';
     return;
@@ -99,7 +102,8 @@ async function previewPage(file, result) {
   viewer.append(photo);
   if (!result.data.length) regionText.textContent = 'متنی شناسایی نشد';
   let active;
-  for (const {poly, text} of result.data) {
+  const group = document.createDocumentFragment();
+  for (const [index, {poly, text}] of result.data.entries()) {
     const box = svg('polygon');
     box.setAttribute('points', poly.map(point => point.join(',')).join(' '));
     box.setAttribute('tabindex', '0');
@@ -129,6 +133,12 @@ async function previewPage(file, result) {
         copy();
       }
     };
-    viewer.append(box);
+    group.append(box);
+    if ((index + 1) % 128 === 0) {
+      viewer.append(group);
+      await new Promise(resolve => setTimeout(resolve, 0));
+      if (previewUrl !== url) return;
+    }
   }
+  viewer.append(group);
 }

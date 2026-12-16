@@ -1,5 +1,25 @@
 'use strict';
 
+async function decodeBatchArchive(encoded, signal) {
+  const parts = [];
+  // Multiples of four keep each slice aligned to a base64 quartet.
+  const chunkSize = 128 * 1024;
+  for (let start = 0; start < encoded.length; start += chunkSize) {
+    if (signal?.aborted) throw signal.reason;
+    const chunk = encoded.slice(start, start + chunkSize);
+    if (typeof Uint8Array.fromBase64 === 'function') {
+      parts.push(Uint8Array.fromBase64(chunk));
+    } else {
+      const decoded = atob(chunk);
+      const bytes = new Uint8Array(decoded.length);
+      for (let i = 0; i < bytes.length; i++) bytes[i] = decoded.charCodeAt(i);
+      parts.push(bytes);
+    }
+    if (start + chunkSize < encoded.length) await new Promise(resolve => setTimeout(resolve, 0));
+  }
+  return new Blob(parts, {type: 'application/zip'});
+}
+
 async function processBatch(endpoint, body, list, signal, onPreview) {
   const items = body.getAll('files').map(file => {
     const item = document.createElement('li');
@@ -17,7 +37,7 @@ async function processBatch(endpoint, body, list, signal, onPreview) {
   let archive = null;
   let successes = 0;
   let completed = false;
-  function handle(line) {
+  async function handle(line) {
     const event = JSON.parse(line);
     if ('number' in event) {
       const {file, item, state} = items[event.number - 1];
@@ -33,22 +53,27 @@ async function processBatch(endpoint, body, list, signal, onPreview) {
       if (event.error === null) successes++;
     } else if ('archive' in event) {
       if (event.archive) {
-        const bytes = Uint8Array.from(atob(event.archive), char => char.charCodeAt(0));
-        archive = new Blob([bytes], {type: 'application/zip'});
+        archive = await decodeBatchArchive(event.archive, signal);
       }
       completed = true;
     }
   }
 
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-  let pending = '';
+  const fragments = [];
   while (true) {
     const {value, done} = await reader.read();
     if (signal?.aborted) throw signal.reason;
     if (done) break;
-    const lines = (pending + value).split('\n');
-    pending = lines.pop();
-    for (const line of lines) handle(line);
+    let start = 0;
+    for (let end = value.indexOf('\n'); end !== -1; end = value.indexOf('\n', start)) {
+      fragments.push(value.slice(start, end));
+      const line = fragments.join('');
+      fragments.length = 0;
+      await handle(line);
+      start = end + 1;
+    }
+    if (start < value.length) fragments.push(value.slice(start));
   }
   if (!completed) throw Error('ارتباط با سرویس قطع شد');
   const summary = successes.toLocaleString('fa') + ' موفق، ' +
