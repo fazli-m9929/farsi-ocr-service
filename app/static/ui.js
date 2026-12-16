@@ -3,15 +3,6 @@ const $ = id => document.getElementById(id);
 const svg = $('viewer');
 let result, url, request, width = 1, height = 1, zoom = 1, x = 0, y = 0, drag;
 let entries = [];
-function theme(value) {
-  document.documentElement.dataset.theme = value;
-  $('theme').textContent = value === 'dark' ? 'پوستهٔ روشن' : 'پوستهٔ تیره';
-}
-theme(localStorage.getItem('theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
-$('theme').onclick = () => {
-  theme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
-  localStorage.setItem('theme', document.documentElement.dataset.theme);
-};
 function view() {
   svg.setAttribute('viewBox', [x,y,width/zoom,height/zoom].join(' '));
   $('scale').value = Math.round(zoom*100)+'%';
@@ -180,20 +171,16 @@ async function uploadFiles(selection) {
   $('filename').textContent = files.length.toLocaleString('fa') + ' تصویر';
   status('در حال پردازش تصاویر…', true);
   const body = new FormData();
-  body.append('output', 'zip');
   for (const file of files) body.append('files', file);
   body.append('model', $('engine').elements.model.value);
   body.append('orientation', autoRotateEnabled() ? 'auto' : '0');
   try {
-    const response = await fetch('../api/v1/ocr/batch', {method:'POST', body, signal:controller.signal});
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
-      throw Error(typeof error.detail === 'string' ? error.detail : String(response.status));
-    }
-    const content = await response.blob();
+    const list = document.createElement('ol');
+    $('rows').replaceChildren(list);
+    const {summary, archive} = await processBatch('../api/v1/ocr/batch', body, list, controller.signal);
     if (controller.signal.aborted) return;
-    download('zip', content, 'application/zip');
-    status('بستهٔ فایل‌های متنی آماده شد');
+    if (archive) download('zip', archive, 'application/zip', 'ocr-batch');
+    status(summary);
   } catch (error) {
     if (!controller.signal.aborted) status('خطا در پردازش تصاویر — ' + error.message);
   }
@@ -207,9 +194,9 @@ function allText() {
   return layout.blocks.map(block => block.map(row => row.map(i => edits.get(i)).join(' ')).join('\n')).join('\n\n');
 }
 $('copy').onclick = () => copy(allText());
-function download(ext,content,type) {
+function download(ext,content,type,name='ocr') {
   const link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob([content],{type})); link.download = 'ocr.'+ext;
+  link.href = URL.createObjectURL(new Blob([content],{type})); link.download = name+'.'+ext;
   link.click(); setTimeout(() => URL.revokeObjectURL(link.href),1000);
 }
 $('txt').onclick = () => download('txt',allText(),'text/plain;charset=utf-8');

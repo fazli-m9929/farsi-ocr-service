@@ -6,10 +6,10 @@
   <title>پردازش دسته‌ای تصاویر</title>
   <link rel="icon" href="../../static/favicon.svg">
   <link rel="stylesheet" href="../../static/style.css">
-  <script src="../../static/batch.js" defer></script>
+  <script src="../../static/theme.js" defer></script><script src="../../static/batch-progress.js" defer></script><script src="../../static/batch.js" defer></script>
 </head>
 <body>
-<header><strong>سرویس OCR</strong><a class="page-link" href="../">پردازش تک‌تصویر</a></header>
+<header><strong>سرویس OCR</strong><a class="page-link" href="../">پردازش تک‌تصویر</a><button id="theme" type="button">تغییر پوسته</button></header>
 <main class="batch-page"><section>
   <h1>پردازش دسته‌ای تصاویر</h1>
   <p>تصاویر به ترتیب فهرست پردازش می‌شوند و متن هر تصویر در یک فایل TXT جداگانه داخل بستهٔ ZIP ذخیره می‌شود.</p>
@@ -21,9 +21,17 @@
     <div class="bar">
       <label class="batch-setting">موتور تشخیص <select name="model"><option value="paddle">پیش‌فرض</option><option value="ketab">کتاب</option></select></label>
       <label class="batch-setting">چرخش <select name="orientation"><option value="auto">خودکار</option><option value="0">بدون چرخش</option></select></label>
-      <button class="primary" type="submit">پردازش و دریافت ZIP</button>
+      <button class="primary" type="submit">پردازش</button>
+      <a id="batch-download" class="page-link" download="ocr-batch.zip" hidden>دریافت ZIP</a>
     </div>
     <small id="status" role="status"></small>
   </form>
+  <section id="preview" hidden aria-labelledby="preview-name">
+    <h2 id="preview-name"></h2>
+    <p>برای دیدن متن روی محدوده بروید و برای کپی روی آن کلیک کنید.</p>
+    <div class="stage"><svg id="batch-viewer" aria-label="تصویر و محدوده‌های متن"></svg></div>
+    <output id="region-text" dir="auto"></output>
+    <small id="copy-status" role="status"></small>
+  </section>
 </section></main>
 </body></html>

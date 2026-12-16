@@ -1,6 +1,6 @@
 # Farsi OCR Service
 
-Extract Persian and English text from document images with FastAPI. Use the Persian web interface to inspect and edit a scan, or upload a batch and download one text file per image. Both the Paddle and Ketab readers return text with four-corner polygons. For a PDF, render each page to an image before uploading.
+Extract Persian and English text from document images with FastAPI. Use the Persian web interface to inspect and edit a scan, or review a batch as it runs and download the successful results together. Both the Paddle and Ketab readers return text with four-corner polygons. For a PDF, render each page to an image before uploading.
 
 ## Quick start
 
@@ -19,11 +19,13 @@ The default configuration runs on CPU and listens on port 8000. Allow network ac
 | Open locally | Purpose |
 | --- | --- |
 | [Single-image UI](http://localhost:8000/ui/) | Inspect polygons, compare readers, edit text and export results |
-| [Batch UI](http://localhost:8000/ui/batch/) | Process several images and download a ZIP of TXT files |
+| [Batch UI](http://localhost:8000/ui/batch/) | Track each image, inspect recognized regions and download successful TXT files as a ZIP |
 | [API documentation](http://localhost:8000/docs) | Try multipart requests interactively |
 | [Health endpoint](http://localhost:8000/api/v1/health) | Check service and worker status |
 
 ## Using the web interface
+
+Both pages have a Persian RTL layout and a theme button in the header. The initial theme follows your system preference. Choose **پوستهٔ تیره** or **پوستهٔ روشن** on either page to save the choice for both. FastAPI serves the interface, favicon and Vazirmatn font from `app/static/`.
 
 ### Inspect a single image
 
@@ -32,11 +34,14 @@ The default configuration runs on CPU and listens on port 8000. Allow network ac
 3. Select a polygon to highlight its text, or select a text row to locate it in the image. Pan, zoom, fit the page or hide polygons while reviewing the scan.
 4. Edit or copy individual entries, copy all text, or export TXT or JSON. TXT follows the displayed reading order. JSON includes your edits and preserves the API’s region order and geometry.
 
-FastAPI serves the RTL interface, favicon and Vazirmatn font from `app/static/`. The browser remembers the selected light or dark theme.
+### Review a batch and download the text
 
-### Download text for multiple images
+1. Open **/ui/batch/** or follow **پردازش دسته‌ای** from the single-image page. Select or drop your images, check the listed order, choose the reader and orientation, and click **پردازش**.
+2. Watch the filenames as processing continues. A **✓** marks a successful image. A **✗** shows which image failed and why. Later images still run.
+3. Click any successful filename to inspect its orientation-corrected image, even while later images are processing. Hover over a polygon or focus it with the keyboard to see its text. Click it or press Enter to copy. The preview reuses the OCR result and the locally selected image.
+4. After processing finishes, click **دریافت ZIP** to download one UTF-8 TXT file per successful image. Entries retain their original positions: if the second image fails, the archive might contain `001-letter.txt` and `003-invoice.txt`. If every image fails, the page shows the errors and no download button appears.
 
-Follow **پردازش دسته‌ای** from the main page or open **/ui/batch/**. Select or drop the images, review their listed order, choose the reader and orientation, and click **پردازش و دریافت ZIP**. Each image produces a separate UTF-8 file, such as `001-letter.txt` and `002-invoice.txt`. The numeric prefix preserves upload order and distinguishes images with the same name. Selecting several images directly on the main page also downloads a ZIP.
+For a quick batch export, select multiple images directly on **/ui/**. This shortcut downloads the ZIP automatically when successful results are available.
 
 ## HTTP API
 
@@ -47,7 +52,7 @@ All OCR endpoints accept multipart form data. Use `file` for a single image and 
 | `POST /api/v1/ocr` or `POST /ocr` | Document orientation and recognized regions as JSON |
 | `POST /api/v1/ocr/ketab` | Same JSON format using the Ketab reader |
 | `POST /api/v1/ocr/preview` | OCR result plus the estimated tilt and reading order |
-| `POST /api/v1/ocr/batch` | Combined TXT by default, or a ZIP with one TXT per image |
+| `POST /api/v1/ocr/batch` | Combined TXT, a ZIP of successful results, or a per-image progress stream |
 | `GET /api/v1/health` | Service and worker status |
 
 ### Single image
@@ -83,7 +88,17 @@ curl --fail -F 'files=@letter.png' -F 'files=@invoice.jpg' \
   http://localhost:8000/api/v1/ocr/batch -o pages.zip
 ```
 
-For a single document assembled from several page images, omit `output=zip` or send `output=txt` and save the response as `document.txt`. Pages are processed sequentially in request order and separated by form feeds in combined TXT. A rejected image fails the batch, and the error identifies its position and filename.
+The service processes images sequentially in request order and continues after an individual failure. Choose the response format with the multipart field `output`.
+
+| Output | Response |
+| --- | --- |
+| `txt` (default) | One UTF-8 document containing the successful pages in order, separated by form feeds. Save as `document.txt`. |
+| `zip` | One numbered TXT file per successful image. Duplicate source names remain distinguishable by their original upload positions. |
+| `progress` | A stream of newline-delimited JSON events, followed by a final archive event. |
+
+Successful TXT and ZIP responses include the number of failed images in the `X-OCR-Failed` header. If every image fails, these formats return the first error with its upload position and filename.
+
+For a progress client, read each JSON line as it arrives. Each image event contains its one-based `number` and an `error` field (null on success, otherwise a message). Send `include_regions=true` to include the single-image OCR `result` on successful events, as the batch preview does. The final event contains `archive`, a base64-encoded ZIP or null if all images failed.
 
 ## How recognition and reading order work
 
