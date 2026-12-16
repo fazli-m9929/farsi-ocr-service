@@ -1,245 +1,121 @@
 # Farsi OCR Service
 
-A Persian (Farsi) and English OCR service built with PaddleOCR and FastAPI.
+Extract Persian and English text from document images with FastAPI. Use the Persian web interface to inspect and edit a scan, or upload a batch and download one text file per image. Both the Paddle and Ketab readers return text with four-corner polygons. For a PDF, render each page to an image before uploading.
 
-This project provides an end-to-end OCR pipeline for extracting text
-from images and documents, with support for text detection, orientation
-handling, perspective correction, and text recognition.
+## Quick start
 
-## Overview
+Use Python 3.12 and uv. From a fresh checkout, run the following commands.
 
-The goal of this project is to provide a practical OCR API for Persian
-documents, where common OCR challenges include:
-
-- Low-quality scans
-- Blurry or distorted images
-- Different Persian fonts
-- Connected Arabic-script characters
-- Mixed Persian and English content
-- Rotated and perspective-distorted text
-
-## OCR Pipeline
-
-    Input Image
-         |
-         v
-    Document Orientation Detection
-         |
-         v
-    Image Rotation Correction
-         |
-         v
-    Text Detection
-         |
-         v
-    Text Polygon Extraction
-         |
-         v
-    Perspective Transformation
-         |
-         v
-    Text Recognition
-         |
-         v
-    JSON Response
-
-## Features
-
-- Persian (Farsi) OCR
-- English OCR support
-- Text bounding box detection
-- Polygon-based text extraction
-- Perspective correction for rotated text regions
-- Document orientation handling
-- REST API interface
-- Editable OCR results and interactive polygon overlays in a Persian RTL interface
-
-## Technologies
-
-- Python
-- FastAPI
-- PaddleOCR
-- OpenCV
-- NumPy
-- UV package manager
-
-## Models
-
-Current OCR pipeline uses:
-
-### Text Detection
-
-    PP-OCRv6_medium_det
-
-Used for locating text regions and generating text polygons.
-
-### Text Recognition
-
-    arabic_PP-OCRv5_mobile_rec
-
-Used for Persian/Arabic script recognition.
-
-The recognition model can be replaced with a custom fine-tuned model for
-domain-specific documents.
-
-## Installation
-
-Clone the repository:
-
-``` bash
+```bash
 git clone https://github.com/fazli-m9929/farsi-ocr-service.git
 cd farsi-ocr-service
-```
-
-Install dependencies:
-
-``` bash
 uv sync
-```
-
-## Running the Service
-
-Start the API:
-
-``` bash
+cp .env.example .env
 uv run python -m main
 ```
 
-The API will be available at:
+The default configuration runs on CPU and listens on port 8000. Allow network access for initial model downloads, or prepare the model files as described under **Offline deployment**.
 
-    http://localhost:8000
+| Open locally | Purpose |
+| --- | --- |
+| [Single-image UI](http://localhost:8000/ui/) | Inspect polygons, compare readers, edit text and export results |
+| [Batch UI](http://localhost:8000/ui/batch/) | Process several images and download a ZIP of TXT files |
+| [API documentation](http://localhost:8000/docs) | Try multipart requests interactively |
+| [Health endpoint](http://localhost:8000/api/v1/health) | Check service and worker status |
 
-## API Usage
+## Using the web interface
 
-### OCR Endpoint
+### Inspect a single image
 
-    POST /api/v1/ocr
+1. Open **/ui/** and drop an image or use the file picker. Choose **پیش‌فرض** for Paddle or **کتاب** for Ketab. Switching readers reruns OCR on the current image.
+2. Leave **چرخش خودکار** enabled for automatic page orientation. Use the −90°, +90° or 180° controls to rerun OCR at a manual orientation. For a scan with a slight tilt, **نمای تراز** shows the deskewed layout used to determine reading order.
+3. Select a polygon to highlight its text, or select a text row to locate it in the image. Pan, zoom, fit the page or hide polygons while reviewing the scan.
+4. Edit or copy individual entries, copy all text, or export TXT or JSON. TXT follows the displayed reading order. JSON includes your edits and preserves the API’s region order and geometry.
 
-Example request:
+FastAPI serves the RTL interface, favicon and Vazirmatn font from `app/static/`. The browser remembers the selected light or dark theme.
 
-``` bash
-curl -X POST \
-  -F "file=@example.png" \
+### Download text for multiple images
+
+Follow **پردازش دسته‌ای** from the main page or open **/ui/batch/**. Select or drop the images, review their listed order, choose the reader and orientation, and click **پردازش و دریافت ZIP**. Each image produces a separate UTF-8 file, such as `001-letter.txt` and `002-invoice.txt`. The numeric prefix preserves upload order and distinguishes images with the same name. Selecting several images directly on the main page also downloads a ZIP.
+
+## HTTP API
+
+All OCR endpoints accept multipart form data. Use `file` for a single image and repeat `files` for a batch.
+
+| Method and path | Result |
+| --- | --- |
+| `POST /api/v1/ocr` or `POST /ocr` | Document orientation and recognized regions as JSON |
+| `POST /api/v1/ocr/ketab` | Same JSON format using the Ketab reader |
+| `POST /api/v1/ocr/preview` | OCR result plus the estimated tilt and reading order |
+| `POST /api/v1/ocr/batch` | Combined TXT by default, or a ZIP with one TXT per image |
+| `GET /api/v1/health` | Service and worker status |
+
+### Single image
+
+```bash
+curl --fail -F 'file=@scan.png' -F 'model=ketab' -F 'orientation=auto' \
   http://localhost:8000/api/v1/ocr
 ```
 
-Example response:
+The shared OCR, preview and batch routes accept `model=paddle` (default) or `model=ketab`. Both readers accept `orientation=auto` (default), `0` to keep the uploaded orientation, or `90`, `180` or `270` to apply a counterclockwise rotation before detection.
 
-``` json
+```json
 {
-     "orientation": "90",
-     "data": [
-          {
-               "index": 0,
-               "poly": [[370.0, 568.0], [442.0, 568.0], [442.0, 579.0], [370.0, 579.0]],
-               "orientation": "0",
-               "text": "نمونه متن فارسی"
-          },
-          {
-               "index": 1,
-               "poly": [[787.0, 568.0], [832.0, 566.0], [833.0, 580.0], [788.0, 582.0]],
-               "orientation": "0",
-               "text": "نمونه متن"
-          }
-     ]
+  "orientation": "90",
+  "data": [
+    {
+      "index": 0,
+      "poly": [[370, 568], [442, 568], [442, 579], [370, 579]],
+      "orientation": "0",
+      "text": "نمونه متن فارسی"
+    }
+  ]
 }
 ```
 
-## Project Structure
+Polygon coordinates are pixels in the **orientation-corrected image**. Apply the returned document rotation before drawing overlays, then scale the image and polygons together. For reading order, the preview route wraps this response in `result` and adds `tilt` in degrees and `blocks`, a list of blocks containing rows of region indices.
 
-    farsi-ocr-service/
-    |
-    ├── app/
-    │   ├── main.py
-    │   ├── routes.py
-    │   ├── worker.py
-    │   ├── models.py
-    │   ├── config.py
-    │   ├── utils.py
-    │   └── static/
-    |
-    ├── main.py
-    |
-    ├── pyproject.toml
-    └── README.md
+### Batch export
 
-## Limitations
+```bash
+curl --fail -F 'files=@letter.png' -F 'files=@invoice.jpg' \
+  -F 'model=ketab' -F 'output=zip' \
+  http://localhost:8000/api/v1/ocr/batch -o pages.zip
+```
 
-OCR accuracy depends heavily on the input image quality.
+For a single document assembled from several page images, omit `output=zip` or send `output=txt` and save the response as `document.txt`. Pages are processed sequentially in request order and separated by form feeds in combined TXT. A rejected image fails the batch, and the error identifies its position and filename.
 
-Current limitations:
+## How recognition and reading order work
 
-- Very low-resolution images
-- Severe blur
-- Highly damaged documents
-- Complex handwriting
-- Unusual fonts
+Both readers use Paddle for document orientation and text detection. Each detected quadrilateral is perspective-corrected into a crop. Paddle reads it with its recognition model. Ketab reads the same crop with line splitting disabled, so selecting Ketab retains Paddle’s polygons.
 
-Better results can be achieved by fine-tuning the recognition model on
-domain-specific Persian datasets.
+For TXT and preview layout, the service estimates a common tilt from the detected quadrilaterals and projects all four corners into that coordinate system. Gaps separate text blocks and columns. Vertical position groups fragments into rows, and the dominant script determines their direction. This helps with tilted scans, side-by-side columns and separate header fields. Overlapping regions and irregular tables can still require manual review. Blur, low resolution and handwriting can also reduce recognition accuracy.
 
-## Future Improvements
+## Configuration and deployment
 
-- Docker deployment
-- Batch OCR processing
-- Persian-specific fine-tuned recognition model
-- Document layout analysis
-- Table extraction
-- Improved confidence-based recognition retries
-- Automated model management
+Edit `.env` in the project directory and restart the service after changing settings.
+
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| `DEVICE` | `cpu` | Select CPU, first GPU (`gpu`) or a CUDA device such as `gpu:1` |
+| `THREAD_NUM` | `2` | Paddle worker count |
+| `MAX_QUEUE_SIZE` | `32` | Paddle queue capacity |
+| `ORIENTATION_MODEL` | `PP-LCNet_x1_0_doc_ori` | Page orientation classifier |
+| `DET_MODEL` | `PP-OCRv6_medium_det` | Text region detector |
+| `REC_MODEL` | `arabic_PP-OCRv5_mobile_rec` | Paddle text reader |
+| `KETAB_MODEL_DIR` | Unset | Local Ketab model directory. When unset, Ketab loads its reader from the Hub. |
+
+### NVIDIA GPU
+
+`DEVICE` applies to both readers. The default dependency set installs CPU runtimes. For GPU use, prepare a Python environment with compatible NVIDIA drivers, CUDA and cuDNN, using `paddlepaddle-gpu` and `onnxruntime-gpu` in place of their CPU packages. Set `DEVICE=gpu` or an indexed device in `.env`. Start with that environment’s `python -m main` so uv synchronization does not restore the CPU wheels. Ketab checks that its ONNX Runtime reader can activate the CUDA provider.
+
+### Offline deployment
+
+- Transfer the project and prepare its Python dependencies for the target OS, architecture and device.
+- Copy the complete directories for the three configured Paddle models into the service user’s PaddleX cache, normally `~/.paddlex/official_models/`. The shared detector and orientation classifier are used with Ketab too.
+- Copy the actual Ketab reader file to a path such as `/srv/ocr/ketab/models/v10.onnx`. If copying from a Hugging Face snapshot, dereference symlinks so the weights arrive on the offline host. Set `KETAB_MODEL_DIR=/srv/ocr/ketab` in `.env` to load the file directly.
+- Start the service from the project directory and submit an image with each reader to verify the installation.
 
 ## License
 
-MIT License
-
-## Persian web interface
-
-Start the service with `uv run python main.py` and open <http://localhost:8000/ui/>.
-Drop an image onto the upload area or choose a file to run OCR. Select a region
-to edit its text, drag the image background to pan, and use the zoom or fit
-controls to adjust the preview. TXT follows the displayed reading order.
-JSON preserves the API ordering and geometry and includes your text edits.
-
-The preview applies document orientation before drawing polygons. Use the
-90-degree rotation button to turn the image and overlays together. You can
-toggle overlays and switch themes. The browser remembers your theme choice.
-FastAPI serves the interface and its bundled Vazirmatn font from `app/static/`.
-The font includes its [SIL Open Font License](app/static/fonts/OFL.txt).
-
-Interactive API documentation is available at <http://localhost:8000/docs>.
-Use `GET /api/v1/health` to check service and worker status.
-
-### Select the OCR engine
-
-In the UI, switch between پیش‌فرض (Paddle) and کتاب (Ketab) to process the current image.
-For API requests, send the multipart fields `file` and `model` to `POST /ocr`
-or `POST /api/v1/ocr`. Omitting `model` selects Paddle. Both engines return the
-same schema. Both engines apply Paddle document orientation correction before line detection.
-Both readers use the same Paddle quadrilaterals and perspective-corrected crops. Ketab reads each rectified crop once.
-
-```bash
-curl -F 'file=@sample.png' -F 'model=paddle' http://localhost:8000/ocr
-curl -F 'file=@sample.png' -F 'model=ketab' http://localhost:8000/ocr
-```
-
-### CPU and NVIDIA GPU
-
-Set `DEVICE=cpu`, `DEVICE=gpu` (first GPU), or `DEVICE=gpu:1` (second GPU) in
-`.env`, then restart the service. This setting applies to both engines.
-The default installation uses CPU runtimes. For a GPU deployment, prepare an
-environment with compatible NVIDIA drivers, CUDA and cuDNN, replacing
-`paddlepaddle` with `paddlepaddle-gpu` and `onnxruntime` with
-`onnxruntime-gpu`. Start that environment with its Python executable so
-synchronization with the CPU dependency set does not reinstall the CPU wheels.
-Ketab checks CUDA provider activation for its reader.
-
-### Load Ketab offline
-
-Set `KETAB_MODEL_DIR` in the service's .env to an absolute directory containing
-`models/v10.onnx`. Copy the actual file contents if
-your source snapshot uses symbolic links. Restart the service. With this
-setting Ketab opens the reader file directly and skips Hugging Face lookups.
-Paddle still needs its configured detection, orientation and recognition
-model directories in the service user's PaddleX cache.
-
-The optional multipart field `orientation` defaults to `auto` for both readers. Use `0` to skip document rotation or `90`, `180`, or `270` to apply that many degrees counterclockwise to the uploaded image before detection. Rotating the preview reruns OCR with the selected angle.
+The service is distributed under the [MIT License](LICENSE).

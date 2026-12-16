@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>پردازش دسته‌ای تصاویر</title>
+  <link rel="icon" href="../../static/favicon.svg">
+  <link rel="stylesheet" href="../../static/style.css">
+  <script src="../../static/batch.js" defer></script>
+</head>
+<body>
+<header><strong>سرویس OCR</strong><a class="page-link" href="../">پردازش تک‌تصویر</a></header>
+<main class="batch-page"><section>
+  <h1>پردازش دسته‌ای تصاویر</h1>
+  <p>تصاویر به ترتیب فهرست پردازش می‌شوند و متن هر تصویر در یک فایل TXT جداگانه داخل بستهٔ ZIP ذخیره می‌شود.</p>
+  <form id="batch" method="post" enctype="multipart/form-data" action="../../api/v1/ocr/batch">
+    <label id="drop"><input type="file" name="files" multiple accept="image/*" required>
+      <strong>انتخاب تصاویر</strong><span>یا تصاویر را اینجا رها کنید</span>
+    </label>
+    <ol id="pages"></ol>
+    <div class="bar">
+      <label class="batch-setting">موتور تشخیص <select name="model"><option value="paddle">پیش‌فرض</option><option value="ketab">کتاب</option></select></label>
+      <label class="batch-setting">چرخش <select name="orientation"><option value="auto">خودکار</option><option value="0">بدون چرخش</option></select></label>
+      <button class="primary" type="submit">پردازش و دریافت ZIP</button>
+    </div>
+    <small id="status" role="status"></small>
+  </form>
+</section></main>
+</body></html>

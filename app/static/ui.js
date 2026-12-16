@@ -57,17 +57,9 @@ function select(entry) {
   }
 }
 function render(data) {
-  const items = data.map(d => {
-    const ys = d.poly.map(p => p[1]);
-    return {d, top:Math.min(...ys), bottom:Math.max(...ys), right:Math.max(...d.poly.map(p => p[0]))};
-  }).sort((a,b) => a.top-b.top);
-  const lines = [];
-  for (const item of items) {
-    let line = lines.at(-1);
-    if (!line || item.top >= (line[0].top+line[0].bottom)/2) lines.push(line=[]);
-    line.push(item);
-  }
-  for (const {d} of lines.flatMap(line => line.sort((a,b) => b.right-a.right))) {
+  const byIndex = new Map(data.map(item => [item.index, item]));
+  for (const index of layout.blocks.flat(2)) {
+    const d = byIndex.get(index);
     const polygon = document.createElementNS(svg.namespaceURI,'polygon');
     polygon.setAttribute('points',d.poly.map(p => p.join(',')).join(' '));
     $('regions').append(polygon);
@@ -108,7 +100,28 @@ function orient(w,h,angle) {
   image.setAttribute('transform',transforms[angle] || '');
   image.setAttribute('href',url); $('empty').hidden = true; $('rotate').disabled = false; fit();
 }
+let layout;
+function deskewPreview(enabled) {
+  $('deskew').setAttribute('aria-pressed', String(enabled));
+  $('document').removeAttribute('transform');
+  if (!layout) return;
+  const {pageWidth: w, pageHeight: h} = layout;
+  const angle = enabled ? -layout.tilt : 0;
+  const radians = angle * Math.PI / 180;
+  width = Math.abs(w * Math.cos(radians)) + Math.abs(h * Math.sin(radians));
+  height = Math.abs(w * Math.sin(radians)) + Math.abs(h * Math.cos(radians));
+  $('document').setAttribute('transform',
+    `translate(${width/2} ${height/2}) rotate(${angle}) translate(${-w/2} ${-h/2})`);
+  fit();
+}
+$('deskew').onclick = () => deskewPreview($('deskew').getAttribute('aria-pressed') !== 'true');
 function exportsEnabled(enabled) {
+  $('deskew').disabled = !enabled || !entries.length;
+  if (!enabled) {
+    layout = null;
+    deskewPreview(false);
+    $('deskew').textContent = 'نمای تراز';
+  }
   for (const id of ['copy','txt','json']) $(id).disabled = !enabled;
 }
 exportsEnabled(false);
@@ -133,10 +146,12 @@ async function upload(file, angle = autoRotateEnabled() ? 'auto' : '0') {
     const body = new FormData(); body.append('file',file);
     body.append('orientation', angle);
     body.append('model', $('engine').elements.model.value);
-    const response = await fetch('../api/v1/ocr',{method:'POST',body,signal:controller.signal});
+    const response = await fetch('../api/v1/ocr/preview',{method:'POST',body,signal:controller.signal});
     if (!response.ok) throw Error(response.status === 503 ? 'سرویس مشغول است؛ دوباره تلاش کنید' : 'خطا در پردازش تصویر ('+response.status+')');
-    const payload = await response.json(); if (controller.signal.aborted) return;
+    const {result: payload, tilt, blocks} = await response.json(); if (controller.signal.aborted) return;
     orient(img.naturalWidth,img.naturalHeight,payload.orientation);
+    layout = {tilt, blocks, pageWidth:width, pageHeight:height};
+    $('deskew').textContent = `نمای تراز (${tilt.toLocaleString('fa', {maximumFractionDigits:1})}°)`;
     render(payload.data); result = payload; exportsEnabled(true);
     $('count').textContent = entries.length.toLocaleString('fa')+' بخش شناسایی شد';
     status('پردازش با موفقیت انجام شد');
@@ -144,11 +159,53 @@ async function upload(file, angle = autoRotateEnabled() ? 'auto' : '0') {
     if (!controller.signal.aborted) status(error.message.includes('پردازش') || error.message.includes('سرویس') ? error.message : 'خواندن تصویر یا اتصال به سرویس ممکن نشد');
   }
 }
-$('file').onchange = e => { upload(e.target.files[0]); e.target.value=''; };
+async function uploadFiles(selection) {
+  const files = Array.from(selection);
+  if (files.length < 2) return upload(files[0]);
+  request?.abort();
+  const controller = new AbortController();
+  request = controller;
+  currentFile = null;
+  result = null;
+  entries = [];
+  $('photo').removeAttribute('href');
+  if (url) URL.revokeObjectURL(url);
+  url = null;
+  $('regions').replaceChildren();
+  $('rows').replaceChildren();
+  $('count').textContent = '';
+  $('empty').hidden = false;
+  $('rotate').disabled = true;
+  exportsEnabled(false);
+  $('filename').textContent = files.length.toLocaleString('fa') + ' تصویر';
+  status('در حال پردازش تصاویر…', true);
+  const body = new FormData();
+  body.append('output', 'zip');
+  for (const file of files) body.append('files', file);
+  body.append('model', $('engine').elements.model.value);
+  body.append('orientation', autoRotateEnabled() ? 'auto' : '0');
+  try {
+    const response = await fetch('../api/v1/ocr/batch', {method:'POST', body, signal:controller.signal});
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      throw Error(typeof error.detail === 'string' ? error.detail : String(response.status));
+    }
+    const content = await response.blob();
+    if (controller.signal.aborted) return;
+    download('zip', content, 'application/zip');
+    status('بستهٔ فایل‌های متنی آماده شد');
+  } catch (error) {
+    if (!controller.signal.aborted) status('خطا در پردازش تصاویر — ' + error.message);
+  }
+}
+$('file').onchange = e => { uploadFiles(e.target.files); e.target.value=''; };
 $('drop').ondragover = e => { e.preventDefault(); $('drop').classList.add('over'); };
 $('drop').ondragleave = () => $('drop').classList.remove('over');
-$('drop').ondrop = e => { e.preventDefault(); $('drop').classList.remove('over'); upload(e.dataTransfer.files[0]); };
-const allText = () => entries.map(item => item.input.value).join('\n');
+$('drop').ondrop = e => { e.preventDefault(); $('drop').classList.remove('over'); uploadFiles(e.dataTransfer.files); };
+function allText() {
+  const edits = new Map(entries.map(item => [item.d.index, item.input.value.trim()]));
+  return layout.blocks.map(block => block.map(row => row.map(i => edits.get(i)).join(' ')).join('\n')).join('\n\n');
+}
 $('copy').onclick = () => copy(allText());
 function download(ext,content,type) {
   const link = document.createElement('a');

@@ -24,3 +24,8 @@ app.mount("/static", StaticFiles(directory=static_dir), name="static")
 @app.get("/ui/", include_in_schema=False)
 async def interface():
     return FileResponse(static_dir / "index.html")
+
+
+@app.get("/ui/batch/", include_in_schema=False)
+async def batch_interface():
+    return FileResponse(static_dir / "batch.html")
