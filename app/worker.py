@@ -1,3 +1,4 @@
+import logging
 import threading
 
 from concurrent.futures import Future
@@ -13,6 +14,7 @@ from paddleocr import (
 )
 
 from .config import settings
+from .ketab import load_reader
 from .models import DocumentOrientation
 from .utils import (
     crop_poly,
@@ -24,116 +26,70 @@ from .utils import (
 class OCRQueueFull(Exception):
     pass
 
-class _OCRJob:
-    def __init__(
-        self,
-        image_bytes: bytes,
-        future: Future,
-        orientation: DocumentOrientation = "auto",
-    ):
-        self.image_bytes = image_bytes
-        self.future = future
-        self.orientation = orientation
+class OCRUnavailable(Exception):
+    pass
+
 
 class OCRWorker:
-    def __init__(
-        self,
-        worker_idx: int,
-    ):
+    def __init__(self, worker_idx, load_lock):
         self.worker_idx = worker_idx
-        
-        self._detection_lock = threading.Lock()
-        self.det = TextDetection(
-            model_name=settings.DET_MODEL,
-            device=settings.DEVICE,
-            enable_mkldnn=False,
-        )
-        
-        self._orientation_lock = threading.Lock()
-        self.ori = TextLineOrientationClassification(
-            model_name=settings.ORIENTATION_MODEL,
-            device=settings.DEVICE,
-            enable_mkldnn=False,
-        )
-        
-        self.rec = TextRecognition(
-            model_name=settings.REC_MODEL,
-            device=settings.DEVICE,
-            enable_mkldnn=False,
-        )
-        
-        self._queue = Queue(
-            maxsize=settings.MAX_QUEUE_SIZE,
-        )
-        
-        self._thread = threading.Thread(
-            target=self._process_queue,
-            daemon=True,
-            name=f"ocr-worker-{worker_idx}",
-        )
-        
-        self._thread.start()
-    
-    def submit(
-        self,
-        image_bytes: bytes,
-        orientation: DocumentOrientation = "auto",
-    ) -> Future:
-        future = Future()
-        
-        job = _OCRJob(
-            image_bytes=image_bytes,
-            future=future,
-            orientation=orientation,
-        )
-        
+        self.load_lock = load_lock
+        self.readers = {"paddle": "loading", "ketab": "loading"}
+        self.active_model = None
+        self.queue = Queue(maxsize=settings.MAX_QUEUE_SIZE)
+        self.thread = threading.Thread(target=self.run, name=f"ocr-worker-{worker_idx}", daemon=True)
+
+    def run(self):
+        reader = "paddle"
         try:
-            self._queue.put_nowait(job)
-        
-        except Full:
-            raise OCRQueueFull(
-                f"OCR worker {self.worker_idx} queue is full"
-            )
-        
-        return future
-    
-    def queue_size(self) -> int:
-        return self._queue.qsize()
-    
-    def _process_queue(self):
+            # Serialize initialization so workers do not populate model caches concurrently.
+            with self.load_lock:
+                options = dict(device=settings.DEVICE, enable_mkldnn=False)
+                if settings.DEVICE.startswith("gpu"):
+                    import paddle
+                    index = int(settings.DEVICE.partition(":")[2] or 0)
+                    if not paddle.is_compiled_with_cuda() or paddle.device.cuda.device_count() <= index:
+                        raise RuntimeError(f"{settings.DEVICE} requires a CUDA build of Paddle and a visible GPU")
+                self.det = TextDetection(model_name=settings.DET_MODEL, **options)
+                self.ori = TextLineOrientationClassification(model_name=settings.ORIENTATION_MODEL, **options)
+                self.rec = TextRecognition(model_name=settings.REC_MODEL, **options)
+                self.readers[reader] = "ready"
+                reader = "ketab"
+                self.ketab = load_reader()
+                self.readers[reader] = "ready"
+        except Exception:
+            self.readers[reader] = "failed"
+            if reader == "paddle":
+                self.readers["ketab"] = "unavailable"
+            logging.getLogger(__name__).exception("Worker %s could not load %s", self.worker_idx, reader)
+            return
+
         while True:
-            job: _OCRJob = self._queue.get()
-            
+            job = self.queue.get()
+            if job is None:
+                return
+            image_bytes, orientation, model, future = job
+            if not future.set_running_or_notify_cancel():
+                continue
+            self.active_model = model
             try:
-                result = self._compute_ocr(
-                    job.image_bytes, job.orientation
-                )
-                
-                job.future.set_result(
-                    result
-                )
-            
+                future.set_result(self._compute_ocr(image_bytes, orientation, model))
             except Exception as exc:
-                job.future.set_exception(
-                    exc
-                )
-            
+                future.set_exception(exc)
             finally:
-                self._queue.task_done()
-    
+                self.active_model = None
+                del job, image_bytes, future
+
     def correct_document_orientation(self, image: np.ndarray) -> tuple[np.ndarray, str]:
-        # A Ketab request and this worker's Paddle job may share this predictor.
-        with self._orientation_lock:
-            result = self.ori.predict(image)
-            orientation = str(result[0]["label_names"][0])
+        result = self.ori.predict(image)
+        orientation = str(result[0]["label_names"][0])
         return rotate_image(image, orientation), orientation
 
     def _detect(
         self,
         image: np.ndarray,
     ):
-        with self._detection_lock:
-            result = self.det.predict(image)
+        result = self.det.predict(image)
 
         polys = result[0][
             "dt_polys"
@@ -277,7 +233,8 @@ class OCRWorker:
     def _compute_ocr(
         self,
         image_bytes: bytes,
-        orientation: DocumentOrientation = "auto",
+        orientation: DocumentOrientation,
+        model: str,
     ) -> dict:
         # Decode uploaded image
         image = decode_image(
@@ -290,19 +247,20 @@ class OCRWorker:
             for item in crop_items
         ]
         
-        # Recognition
-        recognition_results = (
-            self._recognize(
-                crops
-            )
-        )
-        
+        if model == "ketab":
+            gray = [cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY) for crop in crops]
+            texts = self.ketab.read_many(gray, split=False) if gray else []
+            recognition_results = [{"orientation": "0", "text": text} for text in texts]
+        else:
+            recognition_results = self._recognize(crops)
+
         # Construct API data
         data = []
         
         for crop_item, rec_result in zip(
             crop_items,
             recognition_results,
+            strict=True,
         ):
             poly = np.asarray(
                 crop_item["poly"],
@@ -330,79 +288,62 @@ class OCRWorker:
         }
 
 class OCRPool:
-    _instance = None
-    
-    def __new__(cls):
-        if cls._instance is None:
-            cls._instance = (
-                super().__new__(cls)
-            )
-            
-            cls._instance._initialize()
-        
-        return cls._instance
-    
-    def _initialize(self):
-        if settings.DEVICE.startswith("gpu"):
-            import paddle
+    def __init__(self):
+        self.workers = []
+        self.lock = threading.Lock()
+        self.next_index = 0
 
-            index = int(settings.DEVICE.partition(":")[2] or 0)
-            if not paddle.is_compiled_with_cuda() or paddle.device.cuda.device_count() <= index:
-                raise RuntimeError(f"{settings.DEVICE} requires a CUDA build of Paddle and a visible GPU")
-        self.workers = [
-            OCRWorker(
-                worker_idx=i
-            )
-            for i in range(
-                settings.THREAD_NUM
-            )
-        ]
-        
-        self._worker_count = len(
-            self.workers
-        )
-        
-        self._counter = 0
-        
-        self._counter_lock = (
-            threading.Lock()
-        )
-    
-    def _next_worker(
-        self,
-    ) -> OCRWorker:
-        with self._counter_lock:
-            worker = self.workers[
-                self._counter
-            ]
-            
-            self._counter = (
-                self._counter + 1
-            ) % self._worker_count
-        
-        return worker
-    
-    def prepare_regions(self, image: np.ndarray, orientation: DocumentOrientation = "auto") -> tuple[list[dict], str]:
-        return self._next_worker().prepare_regions(image, orientation)
+    def start(self):
+        with self.lock:
+            load_lock = threading.Lock()
+            self.workers = [OCRWorker(i, load_lock) for i in range(settings.THREAD_NUM)]
+            self.next_index = 0
+            for worker in self.workers:
+                worker.thread.start()
 
-    def submit(
-        self,
-        image_bytes: bytes,
-        orientation: DocumentOrientation = "auto",
-    ) -> Future:
-        worker = self._next_worker()
-        
-        return worker.submit(
-            image_bytes, orientation
+    def stop(self):
+        with self.lock:
+            workers, self.workers = self.workers, []
+        for worker in workers:
+            if worker.thread.is_alive():
+                worker.queue.put(None)
+                worker.thread.join()
+
+    def _ready(self):
+        return bool(self.workers) and all(
+            worker.thread.is_alive() and all(state == "ready" for state in worker.readers.values())
+            for worker in self.workers
         )
-    
-    def status(self) -> dict:
-        return {
-            "workers": [
-                {
-                    "worker": worker.worker_idx,
-                    "queue_size": worker.queue_size(),
-                }
-                for worker in self.workers
-            ]
-        }
+
+    def submit(self, image_bytes, orientation="auto", model="paddle"):
+        with self.lock:
+            if not self._ready():
+                raise OCRUnavailable("OCR workers are not ready")
+            future = Future()
+            for offset in range(len(self.workers)):
+                index = (self.next_index + offset) % len(self.workers)
+                try:
+                    self.workers[index].queue.put_nowait((image_bytes, orientation, model, future))
+                except Full:
+                    continue
+                self.next_index = (index + 1) % len(self.workers)
+                return future
+            raise OCRQueueFull("All OCR worker queues are full")
+
+    def status(self):
+        with self.lock:
+            ready = self._ready()
+            return {
+                "status": "ok" if ready else "not_ready",
+                "ready": ready,
+                "workers": [
+                    {
+                        "worker": worker.worker_idx,
+                        "queue_size": worker.queue.qsize(),
+                        "queue_capacity": worker.queue.maxsize,
+                        "active_model": worker.active_model,
+                        "readers": worker.readers.copy(),
+                    }
+                    for worker in self.workers
+                ],
+            }

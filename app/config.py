@@ -13,8 +13,8 @@ class Settings(BaseSettings):
     
     KETAB_MODEL_DIR: Path | None = None
 
-    THREAD_NUM: int = 2
-    MAX_QUEUE_SIZE: int = 32
+    THREAD_NUM: int = Field(default=2, ge=1)
+    MAX_QUEUE_SIZE: int = Field(default=32, ge=1)
     
     DET_MODEL: str = "PP-OCRv6_medium_det"
     

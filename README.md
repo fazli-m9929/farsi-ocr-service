@@ -21,7 +21,7 @@ The default configuration runs on CPU and listens on port 8000. Allow network ac
 | [Single-image UI](http://localhost:8000/ui/) | Inspect polygons, compare readers, edit text and export results |
 | [Batch UI](http://localhost:8000/ui/batch/) | Track each image, inspect recognized regions and download successful TXT files as a ZIP |
 | [API documentation](http://localhost:8000/docs) | Try multipart requests interactively |
-| [Health endpoint](http://localhost:8000/api/v1/health) | Check service and worker status |
+| [Health endpoint](http://localhost:8000/api/v1/health) | Check readiness, active readers and queue depth |
 
 ## Using the web interface
 
@@ -49,8 +49,7 @@ All OCR endpoints accept multipart form data. Use `file` for a single image and 
 
 | Method and path | Result |
 | --- | --- |
-| `POST /api/v1/ocr` or `POST /ocr` | Document orientation and recognized regions as JSON |
-| `POST /api/v1/ocr/ketab` | Same JSON format using the Ketab reader |
+| `POST /api/v1/ocr` | Document orientation and recognized regions as JSON |
 | `POST /api/v1/ocr/preview` | OCR result plus the estimated tilt and reading order |
 | `POST /api/v1/ocr/batch` | Combined TXT, a ZIP of successful results, or a per-image progress stream |
 | `GET /api/v1/health` | Service and worker status |
@@ -106,6 +105,14 @@ Both readers use Paddle for document orientation and text detection. Each detect
 
 For TXT and preview layout, the service estimates a common tilt from the detected quadrilaterals and projects all four corners into that coordinate system. Gaps separate text blocks and columns. Vertical position groups fragments into rows, and the dominant script determines their direction. This helps with tilted scans, side-by-side columns and separate header fields. Overlapping regions and irregular tables can still require manual review. Blur, low resolution and handwriting can also reduce recognition accuracy.
 
+## Worker pool and readiness
+
+Each server process starts `THREAD_NUM` workers. Each worker loads its own Paddle orientation, detection and recognition models and its own Ketab reader before accepting jobs. Both readers use the same bounded queues for single images, previews and batch pages. With two workers, any mix of two OCR jobs can run concurrently. Starting additional server processes multiplies the number of model copies.
+
+Poll `GET /api/v1/health` after startup. It returns HTTP 200 with `status: "ok"` and `ready: true` once **every worker has both readers ready**. During loading or after an initialization failure it returns HTTP 503. Each worker reports its reader states, `active_model` (null when idle), `queue_size` (waiting jobs) and `queue_capacity`. For a failed reader, check the server log, correct the model or runtime configuration and restart.
+
+Single-image OCR returns HTTP 503 if the pool is unready or all worker queues are full. A busy, fully initialized pool still reports ready. Batch exports retain the per-image error behavior described above.
+
 ## Configuration and deployment
 
 Edit `.env` in the project directory and restart the service after changing settings.
@@ -113,12 +120,12 @@ Edit `.env` in the project directory and restart the service after changing sett
 | Setting | Default | Purpose |
 | --- | --- | --- |
 | `DEVICE` | `cpu` | Select CPU, first GPU (`gpu`) or a CUDA device such as `gpu:1` |
-| `THREAD_NUM` | `2` | Paddle worker count |
-| `MAX_QUEUE_SIZE` | `32` | Paddle queue capacity |
+| `THREAD_NUM` | `2` | Workers per process, each with both readers |
+| `MAX_QUEUE_SIZE` | `32` | Waiting jobs per worker across both readers |
 | `ORIENTATION_MODEL` | `PP-LCNet_x1_0_doc_ori` | Page orientation classifier |
 | `DET_MODEL` | `PP-OCRv6_medium_det` | Text region detector |
 | `REC_MODEL` | `arabic_PP-OCRv5_mobile_rec` | Paddle text reader |
-| `KETAB_MODEL_DIR` | Unset | Local Ketab model directory. When unset, Ketab loads its reader from the Hub. |
+| `KETAB_MODEL_DIR` | Unset | Local Ketab model directory. When unset, workers use the Hub loader at startup. |
 
 ### NVIDIA GPU
 

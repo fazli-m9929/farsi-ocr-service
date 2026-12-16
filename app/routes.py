@@ -18,11 +18,11 @@ from fastapi import (
 from fastapi.responses import PlainTextResponse, Response, StreamingResponse
 
 from .layout import document_text, page_layout
-from .ketab import ketab_ocr
 from .models import DocumentOrientation, OCRResponse
 from .worker import (
     OCRPool,
     OCRQueueFull,
+    OCRUnavailable,
 )
 
 
@@ -33,13 +33,13 @@ pool = OCRPool()
 @router.get(
     "/api/v1/health"
 )
-async def health():
-    return {
-        "status": "ok",
-        **pool.status(),
-    }
+async def health(response: Response):
+    status = pool.status()
+    if not status["ready"]:
+        response.status_code = 503
+    return status
 
-@router.post("/ocr", response_model=OCRResponse)
+
 @router.post(
     "/api/v1/ocr",
     response_model=OCRResponse,
@@ -50,9 +50,6 @@ async def ocr(
     orientation: DocumentOrientation = Form("auto"),
     model: Literal["paddle", "ketab"] = Form("paddle"),
 ):
-    if model == "ketab":
-        return await asyncio.to_thread(ketab_ocr, file, orientation)
-
     if not file.content_type:
         raise HTTPException(
             status_code=400,
@@ -77,19 +74,17 @@ async def ocr(
     
     try:
         future = pool.submit(
-            image_bytes, orientation
+            image_bytes, orientation, model
         )
     
-    except OCRQueueFull as exc:
+    except (OCRQueueFull, OCRUnavailable) as exc:
         raise HTTPException(
             status_code=503,
             detail=str(exc),
         )
     
     try:
-        result = await asyncio.to_thread(
-            future.result
-        )
+        result = await asyncio.wrap_future(future)
     
     except ValueError as exc:
         raise HTTPException(
