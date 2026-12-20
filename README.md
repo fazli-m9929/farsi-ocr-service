@@ -20,7 +20,7 @@ The default configuration runs on CPU and listens on port 8000. Allow network ac
 | --- | --- |
 | [Single-image UI](http://localhost:8000/ui/) | Inspect polygons, compare readers, edit text and export results |
 | [Batch UI](http://localhost:8000/ui/batch/) | Track each image, inspect recognized regions and download successful TXT files as a ZIP |
-| [API documentation](http://localhost:8000/docs) | Try multipart requests interactively |
+| [API documentation](http://localhost:8000/docs) | Try multipart requests with locally bundled Swagger UI 5.32.0, including offline |
 | [Health endpoint](http://localhost:8000/api/v1/health) | Check readiness, active readers and queue depth |
 
 ## Using the web interface
