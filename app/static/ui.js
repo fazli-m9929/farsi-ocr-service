@@ -126,15 +126,25 @@ async function upload(file, angle = autoRotateEnabled() ? 'auto' : '0') {
   const controller = new AbortController(); request = controller;
   $('photo').removeAttribute('href'); $('empty').hidden = false;
   if (url) URL.revokeObjectURL(url);
-  url = URL.createObjectURL(file);
+  url = null;
   result = null; entries = []; $('rows').replaceChildren(); $('regions').replaceChildren();
   exportsEnabled(false); $('filename').textContent = file.name; $('count').textContent = '';
   status('در حال پردازش تصویر…',true);
-  const img = new Image(); img.src = url;
+  const img = new Image();
   try {
+    let source = file;
+    if (isPdf(file)) {
+      const {image, count} = await fetchPdfPage('../api/v1/pdf/page', file, $('page').value, controller.signal);
+      if (controller.signal.aborted) return;
+      source = image;
+      $('page').max = count;
+      $('page-count').textContent = ' از ' + count.toLocaleString('fa');
+    }
+    url = URL.createObjectURL(source);
+    img.src = url;
     await img.decode(); if (controller.signal.aborted) return;
     orient(img.naturalWidth,img.naturalHeight,angle === 'auto' ? '0' : angle);
-    const body = new FormData(); body.append('file',file);
+    const body = new FormData(); body.append('file',source, isPdf(file) ? 'page.png' : file.name);
     body.append('orientation', angle);
     body.append('model', $('engine').elements.model.value);
     const response = await fetch('../api/v1/ocr/preview',{method:'POST',body,signal:controller.signal});
@@ -152,7 +162,12 @@ async function upload(file, angle = autoRotateEnabled() ? 'auto' : '0') {
 }
 async function uploadFiles(selection) {
   const files = Array.from(selection);
-  if (files.length < 2) return upload(files[0]);
+  if (!files.length) return;
+  $('pages-control').hidden = files.length !== 1 || !isPdf(files[0]);
+  $('page').value = 1;
+  $('page').max = 1;
+  $('page-count').textContent = '';
+  if (files.length === 1) return upload(files[0]);
   request?.abort();
   const controller = new AbortController();
   request = controller;
@@ -204,3 +219,5 @@ $('json').onclick = () => {
   const edits = new Map(entries.map(item => [item.d,item.input.value]));
   download('json',JSON.stringify({...result,data:result.data.map(d => ({...d,text:edits.get(d)}))},null,2),'application/json');
 };
+
+$('page').onchange = () => { if ($('page').reportValidity()) upload(currentFile); };

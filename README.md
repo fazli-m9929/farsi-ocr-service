@@ -1,6 +1,6 @@
 # Farsi OCR Service
 
-Extract Persian and English text from document images with FastAPI. Use the Persian web interface to inspect and edit a scan, or review a batch as it runs and download the successful results together. Both the Paddle and Ketab readers return text with four-corner polygons. For a PDF, render each page to an image before uploading.
+Extract Persian and English text from document images with FastAPI. Use the Persian web interface to inspect and edit a scan, or review a batch as it runs and download the successful results together. Both the Paddle and Ketab readers return text with four-corner polygons. Open a PDF in the single-image UI and choose a page to inspect its polygons, edit text and export that page. Use the batch UI to download text for the whole document. The batch endpoint processes PDF pages sequentially in document order and writes one TXT per input file, with form-feed page separators. Click a successful PDF in the batch UI to preview a page. Opening a PDF page renders it and runs OCR on demand. For PDF region coordinates, send a PDF to `POST /api/v1/ocr` or `/api/v1/ocr/preview` with the optional 1-based `page` form field (default 1). Single-image scans use their embedded resolution, while mixed and vector pages render at 300 DPI. Pages above 40 megapixels are rejected.
 
 ## Quick start
 

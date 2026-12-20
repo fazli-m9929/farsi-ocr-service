@@ -60,9 +60,11 @@ const preview = document.getElementById('preview');
 const viewer = document.getElementById('batch-viewer');
 const regionText = document.getElementById('region-text');
 const feedback = document.getElementById('copy-status');
-let previewUrl;
+let previewUrl, previewRequest;
 
 function clearPreview() {
+  previewRequest?.abort();
+  document.getElementById('pages-control').hidden = true;
   if (previewUrl) URL.revokeObjectURL(previewUrl);
   previewUrl = null;
   viewer.replaceChildren();
@@ -71,9 +73,39 @@ function clearPreview() {
   feedback.textContent = '';
 }
 
-async function previewPage(file, result) {
+async function previewPage(file, result, settings, page = 1) {
   clearPreview();
-  const url = URL.createObjectURL(file);
+  const controller = new AbortController();
+  previewRequest = controller;
+  let image = file;
+  if (isPdf(file)) {
+    preview.hidden = false;
+    document.getElementById('preview-name').textContent = file.name;
+    feedback.textContent = 'در حال پردازش صفحه…';
+    const input = document.getElementById('page');
+    try {
+      const rendered = await fetchPdfPage('../../api/v1/pdf/page', file, page, controller.signal);
+      if (controller.signal.aborted) return;
+      image = rendered.image;
+      input.value = page;
+      input.max = rendered.count;
+      document.getElementById('page-count').textContent = ' از ' + rendered.count.toLocaleString('fa');
+      document.getElementById('pages-control').hidden = false;
+      input.onchange = () => { if (input.reportValidity()) previewPage(file, null, settings, Number(input.value)); };
+      const body = new FormData();
+      body.append('file', image, 'page.png');
+      for (const key of ['model','orientation']) body.append(key, settings.get(key));
+      const response = await fetch('../../api/v1/ocr', {method:'POST', body, signal:controller.signal});
+      if (!response.ok) throw Error(String(response.status));
+      result = await response.json();
+      if (controller.signal.aborted) return;
+      feedback.textContent = '';
+    } catch (error) {
+      if (!controller.signal.aborted) feedback.textContent = 'خطا در نمایش صفحه — ' + error.message;
+      return;
+    }
+  }
+  const url = URL.createObjectURL(image);
   previewUrl = url;
   preview.hidden = false;
   document.getElementById('preview-name').textContent = file.name;

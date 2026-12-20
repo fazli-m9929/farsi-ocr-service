@@ -41,11 +41,11 @@ async function processBatch(endpoint, body, list, signal, onPreview) {
     const event = JSON.parse(line);
     if ('number' in event) {
       const {file, item, state} = items[event.number - 1];
-      if (onPreview && event.result) {
+      if (onPreview && !event.error && (event.result || isPdf(file))) {
         const button = document.createElement('button');
         button.type = 'button';
         button.textContent = file.name;
-        button.onclick = () => onPreview(file, event.result);
+        button.onclick = () => onPreview(file, event.result, body);
         item.replaceChildren(button, state);
       }
       state.textContent = event.error === null
@@ -79,4 +79,17 @@ async function processBatch(endpoint, body, list, signal, onPreview) {
   const summary = successes.toLocaleString('fa') + ' موفق، ' +
     (items.length - successes).toLocaleString('fa') + ' ناموفق';
   return {summary, archive};
+}
+
+function isPdf(file) {
+  return file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+}
+
+async function fetchPdfPage(endpoint, file, page, signal) {
+  const body = new FormData();
+  body.append('file', file);
+  body.append('page', page);
+  const response = await fetch(endpoint, {method: 'POST', body, signal});
+  if (!response.ok) throw Error('خطا در پردازش صفحهٔ PDF (' + response.status + ')');
+  return {image: await response.blob(), count: Number(response.headers.get('X-Page-Count'))};
 }

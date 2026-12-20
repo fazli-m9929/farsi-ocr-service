@@ -17,6 +17,7 @@ from fastapi import (
 
 from fastapi.responses import PlainTextResponse, Response, StreamingResponse
 
+from .pdf import render_page
 from .layout import document_text, page_layout
 from .models import DocumentOrientation, OCRResponse
 from .worker import (
@@ -49,23 +50,29 @@ async def ocr(
     file: UploadFile = File(...),
     orientation: DocumentOrientation = Form("auto"),
     model: Literal["paddle", "ketab"] = Form("paddle"),
+    page: int = Form(1, ge=1),
 ):
-    if not file.content_type:
-        raise HTTPException(
-            status_code=400,
-            detail="Missing content type",
-        )
-    
-    if not file.content_type.startswith(
-        "image/"
-    ):
-        raise HTTPException(
-            status_code=400,
-            detail="Uploaded file must be an image",
-        )
-    
-    image_bytes = await file.read()
-    
+    if is_pdf(file):
+        image_bytes, _ = await pdf_page(file, page)
+    elif file.content_type and file.content_type.startswith("image/") and page == 1:
+        image_bytes = await file.read()
+    else:
+        raise HTTPException(400, "Upload an image (page 1) or PDF")
+    return await recognize(image_bytes, orientation, model)
+
+
+def is_pdf(file):
+    return file.content_type == "application/pdf" or (file.filename or "").lower().endswith(".pdf")
+
+
+async def pdf_page(file, number):
+    try:
+        return await asyncio.to_thread(render_page, file.file, number)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+async def recognize(image_bytes, orientation, model):
     if not image_bytes:
         raise HTTPException(
             status_code=400,
@@ -106,8 +113,22 @@ async def ocr(
 async def batch_pages(files, orientation, model):
     for number, file in enumerate(files, 1):
         try:
-            result = await ocr(file=file, orientation=orientation, model=model)
-            text = document_text(result.data)
+            if is_pdf(file):
+                number_in_pdf = 1
+                texts = []
+                while True:
+                    image, count = await pdf_page(file, number_in_pdf)
+                    result = await recognize(image, orientation, model)
+                    texts.append(document_text(result.data))
+                    del image, result
+                    if number_in_pdf == count:
+                        break
+                    number_in_pdf += 1
+                text = "\n\n\f\n\n".join(texts)
+                result = None
+            else:
+                result = await ocr(file=file, orientation=orientation, model=model, page=1)
+                text = document_text(result.data)
         except HTTPException as exc:
             yield number, file.filename, None, None, exc
         except Exception:
@@ -178,8 +199,17 @@ async def preview_ocr(
     file: UploadFile = File(...),
     orientation: DocumentOrientation = Form("auto"),
     model: Literal["paddle", "ketab"] = Form("paddle"),
+    page: int = Form(1, ge=1),
 ):
-    result = await ocr(file=file, orientation=orientation, model=model)
+    result = await ocr(file=file, orientation=orientation, model=model, page=page)
     angle, blocks = page_layout(result.data)
     order = [[[region.item.index for region in row] for row in block] for block in blocks]
     return {"result": result, "tilt": angle, "blocks": order}
+
+
+@router.post("/api/v1/pdf/page", response_class=Response)
+async def pdf_page_image(file: UploadFile = File(...), page: int = Form(1, ge=1)):
+    if not is_pdf(file):
+        raise HTTPException(400, "Upload a PDF")
+    image, count = await pdf_page(file, page)
+    return Response(image, media_type="image/png", headers={"X-Page-Count": str(count)})
