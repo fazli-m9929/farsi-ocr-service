@@ -110,7 +110,12 @@ async def recognize(image_bytes, orientation, model):
     )
 
 
-async def batch_pages(files, orientation, model):
+def archive_result(archive, number, filename, page, result):
+    stem = archive_stem(number, filename)
+    archive.writestr(f"{stem}/page-{page:03d}.json", result.model_dump_json().encode("utf-8"))
+
+
+async def batch_pages(files, orientation, model, json_zip=None):
     for number, file in enumerate(files, 1):
         try:
             if is_pdf(file):
@@ -120,6 +125,8 @@ async def batch_pages(files, orientation, model):
                     image, count = await pdf_page(file, number_in_pdf)
                     result = await recognize(image, orientation, model)
                     texts.append(document_text(result.data))
+                    if json_zip is not None:
+                        archive_result(json_zip, number, file.filename, number_in_pdf, result)
                     del image, result
                     if number_in_pdf == count:
                         break
@@ -129,6 +136,8 @@ async def batch_pages(files, orientation, model):
             else:
                 result = await ocr(file=file, orientation=orientation, model=model, page=1)
                 text = document_text(result.data)
+                if json_zip is not None:
+                    archive_result(json_zip, number, file.filename, 1, result)
         except HTTPException as exc:
             yield number, file.filename, None, None, exc
         except Exception:
@@ -140,14 +149,18 @@ async def batch_pages(files, orientation, model):
             await file.close()
 
 
+def archive_stem(number, filename):
+    basename = (filename or "").replace("\\", "/").split("/")[-1]
+    stem = basename.rsplit(".", 1)[0] or "page"
+    stem = re.sub(r'[<>:"|?*\x00-\x1f]', "_", stem)
+    return f"{number:03d}-{stem}"
+
+
 def zip_pages(pages):
     buffer = BytesIO()
     with ZipFile(buffer, "w", compression=ZIP_DEFLATED) as archive:
         for number, filename, page in pages:
-            basename = (filename or "").replace("\\", "/").split("/")[-1]
-            stem = basename.rsplit(".", 1)[0] or "page"
-            stem = re.sub(r'[<>:"|?*\x00-\x1f]', "_", stem)
-            archive.writestr(f"{number:03d}-{stem}.txt", page.encode("utf-8"))
+            archive.writestr(f"{archive_stem(number, filename)}.txt", page.encode("utf-8"))
     return buffer.getvalue()
 
 
@@ -164,6 +177,18 @@ async def batch_progress(results, include_regions):
     yield json.dumps({"archive": archive}) + "\n"
 
 
+async def progress_with_json(files, orientation, model, include_regions):
+    buffer = BytesIO()
+    with ZipFile(buffer, "w", compression=ZIP_DEFLATED) as archive:
+        results = batch_pages(files, orientation, model, json_zip=archive)
+        async for line in batch_progress(results, include_regions):
+            yield line
+        has_results = bool(archive.namelist())
+    if has_results:
+        encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
+        yield json.dumps({"json_archive": encoded}) + "\n"
+
+
 @router.post("/api/v1/ocr/batch", response_class=PlainTextResponse)
 async def batch_ocr(
     files: list[UploadFile] = File(...),
@@ -171,10 +196,13 @@ async def batch_ocr(
     model: Literal["paddle", "ketab"] = Form("paddle"),
     output: Literal["txt", "zip", "progress"] = Form("txt"),
     include_regions: bool = Form(False),
+    include_json: bool = Form(False),
 ):
     results = batch_pages(files, orientation, model)
     if output == "progress":
-        return StreamingResponse(batch_progress(results, include_regions), media_type="application/x-ndjson",
+        stream = (progress_with_json(files, orientation, model, include_regions)
+                  if include_json else batch_progress(results, include_regions))
+        return StreamingResponse(stream, media_type="application/x-ndjson",
                                  headers={"X-Accel-Buffering": "no"})
 
     pages = []

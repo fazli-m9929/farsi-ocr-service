@@ -33,7 +33,7 @@ header{flex-wrap:wrap;gap:10px}
 .batch-setting{display:inline-flex;align-items:center;gap:6px;border:0;padding:0}
 .batch-setting select{padding:5px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}
 
-#batch-download[hidden]{display:none}
+.page-link[hidden]{display:none}
 
 #pages-control:not([hidden]){
   display:flex;

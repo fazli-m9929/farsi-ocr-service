@@ -35,6 +35,7 @@ async function processBatch(endpoint, body, list, signal, onPreview) {
   if (!response.ok) throw Error(String(response.status));
 
   let archive = null;
+  let jsonArchive = null;
   let successes = 0;
   let completed = false;
   async function handle(line) {
@@ -51,6 +52,8 @@ async function processBatch(endpoint, body, list, signal, onPreview) {
       state.textContent = event.error === null
         ? ' ✓ انجام شد' : ' ✗ ناموفق — ' + event.error;
       if (event.error === null) successes++;
+    } else if ('json_archive' in event) {
+      jsonArchive = await decodeBatchArchive(event.json_archive, signal);
     } else if ('archive' in event) {
       if (event.archive) {
         archive = await decodeBatchArchive(event.archive, signal);
@@ -78,7 +81,7 @@ async function processBatch(endpoint, body, list, signal, onPreview) {
   if (!completed) throw Error('ارتباط با سرویس قطع شد');
   const summary = successes.toLocaleString('fa') + ' موفق، ' +
     (items.length - successes).toLocaleString('fa') + ' ناموفق';
-  return {summary, archive};
+  return {summary, archive, jsonArchive};
 }
 
 function isPdf(file) {

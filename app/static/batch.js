@@ -6,10 +6,14 @@ const statusText = document.getElementById('status');
 
 const downloadLink = document.getElementById('batch-download');
 
+const jsonLink = document.getElementById('batch-json');
+
 function clearDownload() {
-  if (downloadLink.hasAttribute('href')) URL.revokeObjectURL(downloadLink.href);
-  downloadLink.removeAttribute('href');
-  downloadLink.hidden = true;
+  for (const link of [downloadLink, jsonLink]) {
+    if (link.hasAttribute('href')) URL.revokeObjectURL(link.href);
+    link.removeAttribute('href');
+    link.hidden = true;
+  }
 }
 
 function showPages() {
@@ -38,12 +42,17 @@ form.onsubmit = async event => {
   clearDownload();
   clearPreview();
   const body = new FormData(form);
+  body.set('include_json', 'true');
   for (const control of form.elements) control.disabled = true;
   statusText.textContent = 'در حال پردازش تصاویر…';
   statusText.classList.add('busy');
   try {
-    const {summary, archive} = await processBatch(form.action, body, document.getElementById('pages'), undefined, previewPage);
+    const {summary, archive, jsonArchive} = await processBatch(form.action, body, document.getElementById('pages'), undefined, previewPage);
     statusText.textContent = summary;
+    if (jsonArchive) {
+      jsonLink.href = URL.createObjectURL(jsonArchive);
+      jsonLink.hidden = false;
+    }
     if (archive) {
       downloadLink.href = URL.createObjectURL(archive);
       downloadLink.hidden = false;
